@@ -41,7 +41,12 @@ add_block_preprocessor(sub {
             content_by_lua_block {
                 local sock = ngx.req.socket()
                 local data = sock:receive("1")
-                ngx.say("hello ", ngx.var.ssl_server_name)
+                local sni = ngx.var.ssl_server_name
+                if sni and sni ~= "" then
+                    ngx.say("hello ", sni)
+                else
+                    ngx.say("no sni")
+                end
             }
         }
 _EOC_
@@ -97,7 +102,42 @@ passed
 --- stream_request
 mmm
 --- stream_response
-hello apisix_backend
+hello localhost
+
+
+=== TEST 3: an IP upstream does not send the nginx SNI placeholder
+--- config
+    location /t {
+        content_by_lua_block {
+            local t = require("lib.test_admin").test
+            local code, body = t('/apisix/admin/upstreams/1',
+                ngx.HTTP_PUT,
+                [[{
+                    "scheme": "tls",
+                    "nodes": {
+                        "127.0.0.1:8765": 1
+                    },
+                    "type": "roundrobin"
+                }]]
+            )
+            if code >= 300 then
+                ngx.status = code
+                return
+            end
+            ngx.say(body)
+        }
+    }
+--- request
+GET /t
+--- response_body
+passed
+
+
+=== TEST 4: hit IP upstream without SNI
+--- stream_request
+mmm
+--- stream_response
+no sni
 
 
 

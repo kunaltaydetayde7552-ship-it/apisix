@@ -2064,6 +2064,26 @@ function _M.stream_preread_phase(tls_passthrough, behind_mixed_hop)
 
     api_ctx.picked_server = server
 
+    -- Stream TLS upstreams default to the downstream SNI when one was sent.
+    -- For plain TCP clients, use the selected upstream node's hostname instead
+    -- of the nginx template's `apisix_backend` placeholder. IP literals are
+    -- deliberately left unset because RFC 6066 does not permit them in SNI.
+    if api_ctx.upstream_conf and api_ctx.upstream_conf.scheme == "tls"
+       and api_ctx.var.upstream_sni == "apisix_backend"
+    then
+        local host = server.domain or server.host
+        if host and host:byte(1) == 91 then
+            host = host:match("^%[([^%]]+)%]$") or host
+        end
+        if host and not core.utils.parse_ipv4(host) and not core.utils.parse_ipv6(host) then
+            api_ctx.var.upstream_sni = host
+        else
+            -- An empty value overrides the nginx template default and disables
+            -- sending the placeholder as SNI for an IP upstream.
+            api_ctx.var.upstream_sni = ""
+        end
+    end
+
     -- run the before_proxy method in preread phase first to avoid always reinit request
     common_phase("before_proxy")
 end
